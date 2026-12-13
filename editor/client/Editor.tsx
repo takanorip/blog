@@ -1,6 +1,7 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { InputGroup } from "@cloudflare/kumo/components/input-group";
 import { Loader } from "@cloudflare/kumo/components/loader";
@@ -9,6 +10,7 @@ import {
   ArrowLeftIcon,
   ArrowSquareOutIcon,
   ClockCounterClockwiseIcon,
+  DotsThreeVerticalIcon,
   FileXIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
@@ -419,7 +421,7 @@ function EditorView({
             </LinkButton>
           )}
         </EditorBar>
-        <div className="flex flex-wrap items-center gap-2 px-2 pb-2 sm:px-4">
+        <div className="flex items-center gap-2 px-2 pb-2 sm:px-4">
           <div className="shrink-0">
             <Tabs
               variant="segmented"
@@ -431,7 +433,7 @@ function EditorView({
               ]}
             />
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto hidden items-center gap-2 sm:flex">
             {!isNew && (
               <Button
                 variant="secondary-destructive"
@@ -459,6 +461,39 @@ function EditorView({
             >
               {savedIsDraft ? "公開する" : "更新する"}
             </Button>
+          </div>
+          <div className="ml-auto sm:hidden">
+            <DropdownMenu>
+              <DropdownMenu.Trigger
+                disabled={pending !== null}
+                render={
+                  <Button
+                    variant="secondary"
+                    shape="square"
+                    aria-label="操作"
+                    loading={pending !== null}
+                  >
+                    <DotsThreeVerticalIcon />
+                  </Button>
+                }
+              />
+              <DropdownMenu.Content align="end">
+                <DropdownMenu.Item onClick={() => save(savedIsDraft ? "publish" : "update")}>
+                  {savedIsDraft ? "公開する" : "更新する"}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onClick={() => save(savedIsDraft ? "draft" : "unpublish")}>
+                  {savedIsDraft ? "下書き保存" : "下書きに戻す"}
+                </DropdownMenu.Item>
+                {!isNew && (
+                  <>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item variant="danger" icon={TrashIcon} onClick={remove}>
+                      削除
+                    </DropdownMenu.Item>
+                  </>
+                )}
+              </DropdownMenu.Content>
+            </DropdownMenu>
           </div>
         </div>
       </header>
