@@ -220,6 +220,18 @@ const commitMessage = (
   return `${action}: ${slug}${rename}${skip}`;
 };
 
+const advanceBranch = async (token: string, repo: Repo, sha: string, conflict: string) => {
+  try {
+    await request(token, `${repoPath(repo)}/git/refs/heads/${encodePath(repo.branch)}`, {
+      method: "PATCH",
+      body: { sha, force: false },
+    });
+  } catch (e) {
+    if (e instanceof GitHubError && e.status === 422) throw new ConflictError(conflict);
+    throw e;
+  }
+};
+
 export const savePost = async (
   token: string,
   repo: Repo,
@@ -285,19 +297,58 @@ export const savePost = async (
     },
   );
 
-  try {
-    await request(token, `${repoPath(repo)}/git/refs/heads/${encodePath(repo.branch)}`, {
-      method: "PATCH",
-      body: { sha: commit.sha, force: false },
-    });
-  } catch (e) {
-    if (e instanceof GitHubError && e.status === 422) {
-      throw new ConflictError(
-        "保存中にブランチが更新されました。もう一度保存してください",
-      );
-    }
-    throw e;
-  }
+  await advanceBranch(
+    token,
+    repo,
+    commit.sha,
+    "保存中にブランチが更新されました。もう一度保存してください",
+  );
 
   return { slug: newSlug, sha: blobSha, commit: commit.sha, changed: true };
+};
+
+export const deletePost = async (
+  token: string,
+  repo: Repo,
+  params: { slug: string; sha: string },
+): Promise<{ slug: string; commit: string } | null> => {
+  const path = postPath(params.slug);
+  const headSha = await getHead(token, repo);
+  const current = await getFile(token, repo, path, headSha);
+  if (!current) return null;
+  if (current.sha !== params.sha) {
+    throw new ConflictError(
+      "GitHub 上のファイルが更新されています。再読み込みしてください",
+    );
+  }
+
+  const headCommit = await request<{ tree: { sha: string } }>(
+    token,
+    `${repoPath(repo)}/git/commits/${headSha}`,
+  );
+  const tree = await request<{ sha: string }>(token, `${repoPath(repo)}/git/trees`, {
+    method: "POST",
+    body: {
+      base_tree: headCommit.tree.sha,
+      tree: [{ path, mode: "100644", type: "blob", sha: null }],
+    },
+  });
+  const isDraft = parseFrontMatter(current.content).draft;
+  const commit = await request<{ sha: string }>(token, `${repoPath(repo)}/git/commits`, {
+    method: "POST",
+    body: {
+      message: isDraft
+        ? `Delete draft: ${params.slug} [skip ci]`
+        : `Delete: ${params.slug}`,
+      tree: tree.sha,
+      parents: [headSha],
+    },
+  });
+  await advanceBranch(
+    token,
+    repo,
+    commit.sha,
+    "削除中にブランチが更新されました。もう一度お試しください",
+  );
+  return { slug: params.slug, commit: commit.sha };
 };

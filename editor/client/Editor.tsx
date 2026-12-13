@@ -1,6 +1,7 @@
 import { Badge } from "@cloudflare/kumo/components/badge";
 import { Banner } from "@cloudflare/kumo/components/banner";
 import { Button, LinkButton } from "@cloudflare/kumo/components/button";
+import { DropdownMenu } from "@cloudflare/kumo/components/dropdown";
 import { Empty } from "@cloudflare/kumo/components/empty";
 import { InputGroup } from "@cloudflare/kumo/components/input-group";
 import { Loader } from "@cloudflare/kumo/components/loader";
@@ -9,7 +10,9 @@ import {
   ArrowLeftIcon,
   ArrowSquareOutIcon,
   ClockCounterClockwiseIcon,
+  DotsThreeVerticalIcon,
   FileXIcon,
+  TrashIcon,
 } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -133,7 +136,8 @@ function EditorView({
   const [saved, setSaved] = useState(initial);
   const [content, setContent] = useState(initial.saved);
   const [slugValue, setSlugValue] = useState(initial.slug);
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<null | SaveMode | "delete">(null);
+  const removed = useRef(false);
   const [tab, setTab] = useState<Tab>("edit");
   const backupKey = useRef(initial.sha === null ? "new" : initial.slug);
   const [backup, setBackup] = useState<Backup | null>(() => {
@@ -153,6 +157,7 @@ function EditorView({
   latest.current = { content, nextSlug, saved, dirty };
 
   const backupNow = () => {
+    if (removed.current) return;
     const { content, nextSlug, saved, dirty } = latest.current;
     if (dirty) {
       writeBackup(backupKey.current, {
@@ -202,7 +207,7 @@ function EditorView({
   };
 
   const save = async (mode: SaveMode) => {
-    if (busy) return;
+    if (pending) return;
     if (!slugValid) {
       toast("ファイル名は英数字・ハイフン・アンダースコア・ドットのみ使えます", {
         error: true,
@@ -244,7 +249,7 @@ function EditorView({
     const next = setDraft(content, mode === "draft" || mode === "unpublish");
     if (next !== content) replaceContent(next);
 
-    setBusy(true);
+    setPending(mode);
     try {
       const res = await api<SaveResult>(
         `/posts/${encodeURIComponent(isNew ? nextSlug : saved.slug)}`,
@@ -277,7 +282,72 @@ function EditorView({
         handleError(e);
       }
     } finally {
-      setBusy(false);
+      setPending(null);
+    }
+  };
+
+  const remove = async () => {
+    if (pending || isNew || saved.sha === null) return;
+    const title =
+      parseFrontMatter(content).title || parseFrontMatter(saved.saved).title || saved.slug;
+    const description = [
+      savedIsDraft
+        ? "下書きを GitHub から削除します。この操作は取り消せません。"
+        : "公開中の記事です。数分でサイトから削除されます。この操作は取り消せません。",
+      dirty ? "未保存の変更も破棄されます。" : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    if (
+      !(await confirm({
+        title: `「${title}」を削除しますか？`,
+        description,
+        confirmLabel: "削除する",
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
+
+    setPending("delete");
+    try {
+      await api(`/posts/${encodeURIComponent(saved.slug)}`, {
+        method: "DELETE",
+        body: JSON.stringify({ sha: saved.sha }),
+      });
+      removed.current = true;
+      latest.current = { ...latest.current, dirty: false };
+      clearBackup(backupKey.current);
+      invalidatePosts();
+      toast(
+        "記事を削除しました",
+        savedIsDraft ? {} : { description: "数分でサイトから削除されます" },
+      );
+      replaceRoute("#/");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        removed.current = true;
+        latest.current = { ...latest.current, dirty: false };
+        clearBackup(backupKey.current);
+        invalidatePosts();
+        toast("記事はすでに削除されています");
+        replaceRoute("#/");
+      } else if (e instanceof ApiError && e.status === 409) {
+        toast(e.message, {
+          error: true,
+          action: {
+            label: "再読み込み",
+            run: () => {
+              backupNow();
+              reload();
+            },
+          },
+        });
+      } else {
+        handleError(e);
+      }
+    } finally {
+      setPending(null);
     }
   };
 
@@ -352,30 +422,79 @@ function EditorView({
           )}
         </EditorBar>
         <div className="flex items-center gap-2 px-2 pb-2 sm:px-4">
-          <Tabs
-            variant="segmented"
-            value={tab}
-            onValueChange={(v) => setTab(v as Tab)}
-            tabs={[
-              { value: "edit", label: "編集" },
-              { value: "preview", label: "プレビュー" },
-            ]}
-          />
-          <span className="flex-1" />
-          <Button
-            variant="secondary"
-            disabled={busy}
-            onClick={() => save(savedIsDraft ? "draft" : "unpublish")}
-          >
-            {savedIsDraft ? "下書き保存" : "下書きに戻す"}
-          </Button>
-          <Button
-            variant="primary"
-            loading={busy}
-            onClick={() => save(savedIsDraft ? "publish" : "update")}
-          >
-            {savedIsDraft ? "公開する" : "更新する"}
-          </Button>
+          <div className="shrink-0">
+            <Tabs
+              variant="segmented"
+              value={tab}
+              onValueChange={(v) => setTab(v as Tab)}
+              tabs={[
+                { value: "edit", label: "編集" },
+                { value: "preview", label: "プレビュー" },
+              ]}
+            />
+          </div>
+          <div className="ml-auto hidden items-center gap-2 sm:flex">
+            {!isNew && (
+              <Button
+                variant="secondary-destructive"
+                icon={TrashIcon}
+                aria-label="記事を削除"
+                disabled={pending !== null}
+                loading={pending === "delete"}
+                onClick={remove}
+              >
+                削除
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              disabled={pending !== null}
+              onClick={() => save(savedIsDraft ? "draft" : "unpublish")}
+            >
+              {savedIsDraft ? "下書き保存" : "下書きに戻す"}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={pending !== null}
+              loading={pending !== null && pending !== "delete"}
+              onClick={() => save(savedIsDraft ? "publish" : "update")}
+            >
+              {savedIsDraft ? "公開する" : "更新する"}
+            </Button>
+          </div>
+          <div className="ml-auto sm:hidden">
+            <DropdownMenu>
+              <DropdownMenu.Trigger
+                disabled={pending !== null}
+                render={
+                  <Button
+                    variant="secondary"
+                    shape="square"
+                    aria-label="操作"
+                    loading={pending !== null}
+                  >
+                    <DotsThreeVerticalIcon />
+                  </Button>
+                }
+              />
+              <DropdownMenu.Content align="end">
+                <DropdownMenu.Item onClick={() => save(savedIsDraft ? "publish" : "update")}>
+                  {savedIsDraft ? "公開する" : "更新する"}
+                </DropdownMenu.Item>
+                <DropdownMenu.Item onClick={() => save(savedIsDraft ? "draft" : "unpublish")}>
+                  {savedIsDraft ? "下書き保存" : "下書きに戻す"}
+                </DropdownMenu.Item>
+                {!isNew && (
+                  <>
+                    <DropdownMenu.Separator />
+                    <DropdownMenu.Item variant="danger" icon={TrashIcon} onClick={remove}>
+                      削除
+                    </DropdownMenu.Item>
+                  </>
+                )}
+              </DropdownMenu.Content>
+            </DropdownMenu>
+          </div>
         </div>
       </header>
 

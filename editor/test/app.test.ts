@@ -65,6 +65,14 @@ const put = (cookie: string, slug: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
+const del = (cookie: string, slug: string, body: unknown) =>
+  call(`/posts/${slug}`, {
+    method: "DELETE",
+    cookie,
+    headers: { "Content-Type": "application/json", Origin: ORIGIN },
+    body: JSON.stringify(body),
+  });
+
 const lastMessage = () => gh.commits[gh.commits.length - 1].message;
 
 beforeEach(() => {
@@ -88,6 +96,7 @@ describe("auth", () => {
   test("rejects API calls without a session", async () => {
     assert.equal((await call("/me")).status, 401);
     assert.equal((await call("/posts")).status, 401);
+    assert.equal((await call("/posts/2026-09-23", { method: "DELETE" })).status, 401);
   });
 
   test("rejects GitHub users other than the allowed one", async () => {
@@ -130,6 +139,13 @@ describe("auth", () => {
       body: JSON.stringify({ content: "x", sha: null }),
     });
     assert.equal(res.status, 403);
+    const del = await call("/posts/2026-09-23", {
+      method: "DELETE",
+      cookie: session,
+      headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+      body: JSON.stringify({ sha: "x" }),
+    });
+    assert.equal(del.status, 403);
   });
 });
 
@@ -251,6 +267,60 @@ describe("posts", () => {
     const res = await put(cookie, "2026-09-23", { content: post.content + "x", sha: post.sha });
     assert.equal(res.status, 200);
     assert.equal(gh.files().get("src/index.njk"), "changed elsewhere");
+  });
+
+  test("deletes a draft without triggering a deploy", async () => {
+    const post = await (await call("/posts/2026-10-01", { cookie })).json();
+    const res = await del(cookie, "2026-10-01", { sha: post.sha });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).slug, "2026-10-01");
+    assert.equal(gh.files().has("src/posts/2026-10-01.md"), false);
+    assert.equal(gh.files().get("src/posts/2026-09-23.md"), published);
+    assert.equal(gh.files().get("src/posts/posts.json"), "{}");
+    assert.equal(lastMessage(), "Delete draft: 2026-10-01 [skip ci]");
+    assert.equal((await call("/posts/2026-10-01", { cookie })).status, 404);
+    const { posts } = await (await call("/posts", { cookie })).json();
+    assert.deepEqual(
+      posts.map((p: { slug: string }) => p.slug),
+      ["2026-09-23"],
+    );
+  });
+
+  test("deletes a published post and keeps unrelated files", async () => {
+    const post = await (await call("/posts/2026-09-23", { cookie })).json();
+    await gh.push("src/index.njk", "changed elsewhere");
+    const res = await del(cookie, "2026-09-23", { sha: post.sha });
+    assert.equal(res.status, 200);
+    assert.equal(lastMessage(), "Delete: 2026-09-23");
+    assert.equal(gh.files().has("src/posts/2026-09-23.md"), false);
+    assert.equal(gh.files().get("src/posts/2026-10-01.md"), draft);
+    assert.equal(gh.files().get("src/index.njk"), "changed elsewhere");
+  });
+
+  test("refuses to delete when the file changed elsewhere", async () => {
+    const post = await (await call("/posts/2026-09-23", { cookie })).json();
+    await gh.push("src/posts/2026-09-23.md", published + "Cursor で編集\n");
+    const res = await del(cookie, "2026-09-23", { sha: post.sha });
+    assert.equal(res.status, 409);
+    assert.match(gh.files().get("src/posts/2026-09-23.md")!, /Cursor で編集/);
+  });
+
+  test("returns 404 when the post is already gone", async () => {
+    const post = await (await call("/posts/2026-10-01", { cookie })).json();
+    await gh.push("src/posts/2026-10-01.md", null);
+    const res = await del(cookie, "2026-10-01", { sha: post.sha });
+    assert.equal(res.status, 404);
+    assert.equal((await del(cookie, "missing", { sha: "abc" })).status, 404);
+  });
+
+  test("rejects a delete without a sha or with a bad slug", async () => {
+    assert.equal((await del(cookie, "2026-09-23", {})).status, 400);
+    assert.equal((await del(cookie, "2026-09-23", { sha: "" })).status, 400);
+    for (const slug of ["..%2Fsecrets", ".hidden", "a%20b", "x.md"]) {
+      const res = await del(cookie, slug, { sha: "whatever" });
+      assert.equal(res.status, 400, slug);
+    }
+    assert.equal(gh.files().get("src/posts/2026-09-23.md"), published);
   });
 });
 

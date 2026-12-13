@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { isValidSlug } from "../shared/frontmatter";
 import {
   ConflictError,
+  deletePost,
   exchangeCode,
   getPost,
   getUser,
@@ -200,6 +201,26 @@ app.put("/posts/:slug", async (c) => {
     content: body.content,
     sha,
   });
+  return c.json(result);
+});
+
+app.delete("/posts/:slug", async (c) => {
+  const slug = c.req.param("slug");
+  if (!isValidSlug(slug)) return c.json({ error: "不正なファイル名です" }, 400);
+  let body: { sha?: unknown };
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "sha がありません" }, 400);
+  }
+  if (typeof body.sha !== "string" || body.sha === "") {
+    return c.json({ error: "sha がありません" }, 400);
+  }
+  const result = await deletePost(c.var.session.token, repoOf(c.env), {
+    slug,
+    sha: body.sha,
+  });
+  if (!result) return c.json({ error: "記事が見つかりません" }, 404);
   return c.json(result);
 });
 
