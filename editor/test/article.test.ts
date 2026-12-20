@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import init from "@ox-content/wasm";
 import { previewDocument, renderArticle } from "../client/article";
+
+await init({
+  module_or_path: readFileSync(
+    fileURLToPath(
+      new URL("../../node_modules/@ox-content/wasm/ox_content_wasm_bg.wasm", import.meta.url),
+    ),
+  ),
+});
 
 const post = `---
 title: "Tom & Jerry"
@@ -20,8 +31,8 @@ const a = 1;
 https://x.com/takanoripe/status/1728772752612684177?s=20
 `;
 
-describe("renderArticle", () => {
-  const html = renderArticle(post);
+describe("renderArticle", async () => {
+  const html = await renderArticle(post);
 
   test("uses the blog layout markup", () => {
     assert.match(html, /<h2 class="takanorip-blogTitle takanorip-blogHead">Tom &#38; Jerry<\/h2>/);

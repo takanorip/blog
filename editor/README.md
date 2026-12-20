@@ -5,7 +5,7 @@
 - GitHub OAuth でログインし、`ALLOWED_GITHUB_LOGIN` に設定したユーザーだけが使える
 - 記事の新規作成とファイル名（= URL `/posts/<ファイル名>/`）の変更ができる（リネームは 1 コミットで行う）
 - プレーンな textarea で front matter ごと編集し、「編集」「プレビュー」をタブで切り替える（PC でもスマホでも同じ）
-- プレビューは記事ページ（`layouts/blog.njk`）と同じ HTML 構造・同じコードハイライト出力を組み立て、公開中の `/css/index.css` と `/css/prism.css` をそのまま読み込む。`.eleventy.js` の markdown-it 設定を変えたら `editor/client/markdown.ts` も合わせる
+- プレビューは記事ページ（`layouts/blog.njk`）と同じ HTML 構造・同じコードハイライト出力を組み立て、公開中の `/css/index.css` と `/css/prism.css` をそのまま読み込む。Markdown の描画は OxContent で、公開ページと同じ後処理を `lib/markdownCompat.mjs` で行う
 - 画面は React と [Kumo](https://kumo-ui.com/) で作っていて、ダークモードは OS の設定に従う（ブログと同じ）
 - 下書きは front matter の `draft: true`。下書きのまま保存したコミットには `[skip ci]` が付くので、Cloudflare Pages のビルドは走らない
 - 「公開する」で `draft: true` を外してコミットし、サイトを再ビルドする。「下書きに戻す」で非公開にできる

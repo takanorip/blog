@@ -1,34 +1,12 @@
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
 import pluginRss from "@11ty/eleventy-plugin-rss";
-import markdownIt from "markdown-it";
-import markdownItAnchor from "markdown-it-anchor";
-import markdownItTableOfContents from "@takanorip/markdown-it-table-of-contents";
-import iterator from "markdown-it-for-inline";
 import { format } from "date-fns";
 import removeMd from "remove-markdown";
 import embedTwitter from "eleventy-plugin-embed-twitter";
 import UpgradeHelper from "@11ty/eleventy-upgrade-help";
 import _groupBy from "lodash.groupby";
 import _uniq from "lodash.uniq";
-
-const markdownLib = markdownIt({
-  html: true,
-  breaks: true,
-  linkify: true,
-})
-  .use(markdownItAnchor)
-  .use(markdownItTableOfContents, {
-    includeLevel: [1, 2, 3],
-    containerTag: "details",
-    containerHeaderHtml: '<summary class="toc-container-header">TOC</summary>',
-  })
-  .use(iterator, "url_new_win", "link_open", (tokens, idx) => {
-    tokens[idx].attrPush(["target", "_blank"]);
-    tokens[idx].attrPush(["rel", "noopener noreferrer"]);
-  })
-  .use(iterator, "lazy_loading", "image", (tokens, idx) => {
-    tokens[idx].attrSet("loading", "lazy");
-  });
+import { markdownLibrary } from "./lib/renderMarkdown.mjs";
 
 const bodyText = (md) => {
   const text = removeMd(md);
@@ -54,7 +32,7 @@ export default function (eleventyConfig) {
   eleventyConfig.addNunjucksFilter("dateFormat", (value) => {
     return value instanceof Date ? format(value, "yyyy-MM-dd") : "";
   });
-  eleventyConfig.setLibrary("md", markdownLib);
+  eleventyConfig.setLibrary("md", markdownLibrary);
   eleventyConfig.addCollection("algolia", (collection) =>
     collection.getFilteredByTags("blog").map((item) => {
       const body = bodyText(item.rawInput);
