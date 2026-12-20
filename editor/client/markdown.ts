@@ -1,9 +1,4 @@
-import MarkdownIt from "markdown-it";
-import markdownItAnchor from "markdown-it-anchor";
-// @ts-expect-error: no type definitions
-import markdownItTableOfContents from "@takanorip/markdown-it-table-of-contents";
-// @ts-expect-error: no type definitions
-import iterator from "markdown-it-for-inline";
+import init, { transform, WasmParserOptions } from "@ox-content/wasm";
 import Prism from "prismjs";
 import "prismjs/components/prism-markup-templating";
 import "prismjs/components/prism-typescript";
@@ -23,6 +18,10 @@ import "prismjs/components/prism-sql";
 import "prismjs/components/prism-graphql";
 import "prismjs/components/prism-docker";
 import "prismjs/components/prism-django";
+import {
+  postprocessMarkdown,
+  prepareMarkdownSource,
+} from "../../lib/markdownCompat.mjs";
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"]/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -51,27 +50,42 @@ const highlight = (code: string, info: string) => {
   return `<pre${cls}><code${cls}>${lines.join("\n")}</code></pre>`;
 };
 
-// Keep in sync with the markdown-it setup in .eleventy.js.
-const md = new MarkdownIt({
-  html: true,
-  breaks: true,
-  linkify: true,
-  highlight,
-})
-  .use(markdownItAnchor)
-  .use(markdownItTableOfContents, {
-    includeLevel: [1, 2, 3],
-    containerTag: "details",
-    containerHeaderHtml: '<summary class="toc-container-header">TOC</summary>',
-  })
-  .use(iterator, "url_new_win", "link_open", (tokens: any[], idx: number) => {
-    tokens[idx].attrPush(["target", "_blank"]);
-    tokens[idx].attrPush(["rel", "noopener noreferrer"]);
-  })
-  .use(iterator, "lazy_loading", "image", (tokens: any[], idx: number) => {
-    tokens[idx].attrSet("loading", "lazy");
-  });
+let ready: Promise<void> | undefined;
 
-export const renderMarkdown = (body: string) => md.render(body);
+const loadWasm = async () => {
+  await init({
+    module_or_path: new URL("./ox_content_wasm_bg.wasm", import.meta.url),
+  });
+};
+
+export const initMarkdown = () => {
+  ready ??= loadWasm();
+  return ready;
+};
+
+const parserOptions = () => {
+  const options = new WasmParserOptions();
+  options.gfm = true;
+  options.footnotes = false;
+  options.taskLists = false;
+  options.strikethrough = true;
+  options.tables = true;
+  options.autolinks = false;
+  options.autolinkUrls = false;
+  options.linkTargetBlank = false;
+  options.tocMaxDepth = 3;
+  return options;
+};
+
+// Keep in sync with lib/renderMarkdown.mjs.
+export const renderMarkdown = async (body: string) => {
+  await initMarkdown();
+  const result = transform(prepareMarkdownSource(body), parserOptions()) as {
+    html: string;
+    errors?: string[];
+  };
+  if (result.errors?.length) throw new Error(result.errors.join("\n"));
+  return postprocessMarkdown(result.html, highlight);
+};
 
 export { escapeHtml };

@@ -10,7 +10,13 @@ export function Preview({ content, active }: Props) {
 
   const render = () => {
     const main = frame.current?.contentDocument?.querySelector("main");
-    if (main) main.innerHTML = renderArticle(latest.current);
+    if (!main) return;
+    const snapshot = latest.current;
+    void renderArticle(snapshot).then((html) => {
+      if (latest.current !== snapshot) return;
+      const target = frame.current?.contentDocument?.querySelector("main");
+      if (target) target.innerHTML = html;
+    });
   };
 
   useEffect(() => {

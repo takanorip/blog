@@ -44,6 +44,12 @@ const copyStatic = async () => {
     `${clientDir}manifest.webmanifest`,
     `${outDir}manifest.webmanifest`,
   );
+  await copyFile(
+    fileURLToPath(
+      new URL("../node_modules/@ox-content/wasm/ox_content_wasm_bg.wasm", import.meta.url),
+    ),
+    `${outDir}ox_content_wasm_bg.wasm`,
+  );
 };
 
 export const watch = async () => {

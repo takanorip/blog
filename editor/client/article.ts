@@ -55,7 +55,7 @@ const embedTweets = (html: string) =>
   });
 
 // Mirrors the article part of src/_includes/layouts/blog.njk.
-export const renderArticle = (content: string) => {
+export const renderArticle = async (content: string) => {
   const { block, body } = splitFrontMatter(content);
   const { title, date } = parseFrontMatter(content);
   const tags = parseTags(block)
@@ -72,6 +72,6 @@ export const renderArticle = (content: string) => {
   <ul class="takanorip-blogTagList">${tags}</ul>
 </div>
 <div class="takanorip-blogBoby">
-  ${embedTweets(renderMarkdown(body))}
+  ${embedTweets(await renderMarkdown(body))}
 </div>`;
 };
